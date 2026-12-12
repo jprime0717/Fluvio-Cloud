@@ -1,4 +1,23 @@
 import { totalFactura } from '@/lib/facturas';
+import { Scissors } from 'lucide-react';
+
+// Alto útil de una hoja carta con el margen definido en @page (globals.css:
+// letter portrait, margen 10mm). 96px = 1in por convención CSS, tanto en
+// pantalla como al imprimir.
+export const ALTO_HOJA_PX = ((279.4 - 20) / 25.4) * 96;
+
+// Línea de corte que separa las dos facturas de una misma hoja.
+export function LineaCorte() {
+  return (
+    <div className="relative flex items-center py-2 print:py-2">
+      <div className="grow border-t-4 border-dashed border-gray-700"></div>
+      <span className="shrink-0 mx-3 text-[11px] uppercase font-bold tracking-widest text-gray-700 flex items-center gap-1">
+        <Scissors size={16} className="rotate-90 text-gray-700" /> Línea de corte
+      </span>
+      <div className="grow border-t-4 border-dashed border-gray-700"></div>
+    </div>
+  );
+}
 
 // Formato de factura que se imprime (media hoja carta con desprendible de
 // pago). Lo comparten Impresión Masiva y la vista individual de una factura
@@ -15,6 +34,10 @@ export default function FacturaImpresa({ fac, config, deudaTotal, mesesMora }: {
 }) {
   const totalFacturaActual = totalFactura(fac);
   const totalMostrar = fac.estado === 'Pagado' ? totalFacturaActual : deudaTotal;
+  // Aviso de suspensión: suscriptores que deben más de 2 meses (según sus
+  // facturas Pendiente o los "Meses en Deuda" cargados en esta factura).
+  const mesesAdeudados = Math.max(mesesMora, Math.round(Number(fac.cobro_meses_anteriores || 0)));
+  const avisoSuspension = fac.estado === 'Pendiente' && mesesAdeudados > 2;
 
   return (
     <div className="factura-print bg-white p-2 rounded shadow-xl print:shadow-none print:break-inside-avoid relative overflow-hidden text-sm">
@@ -114,8 +137,22 @@ export default function FacturaImpresa({ fac, config, deudaTotal, mesesMora }: {
         </tbody>
       </table>
 
-      <div className="flex justify-end mb-2">
-        <div className="w-1/2 bg-gray-50 p-2 rounded-lg border border-gray-300">
+      {/* El aviso de suspensión ocupa la mitad izquierda, al lado del total,
+          para no hacer más alta la factura (siguen cabiendo 2 por hoja). */}
+      <div className="flex justify-end items-stretch gap-2 mb-2">
+        {avisoSuspension && (
+          <div className="w-1/2 flex items-center gap-2 border-4 border-double border-red-700 rounded-lg p-1.5 text-red-700">
+            <Scissors size={52} strokeWidth={2.5} className="shrink-0" />
+            <div className="leading-tight">
+              <p className="font-black uppercase text-sm">¡Aviso de suspensión!</p>
+              <p className="text-[11px] font-bold text-gray-900">
+                Usted debe {mesesAdeudados} meses. Póngase al día y evite el corte del
+                servicio y el cobro adicional por reconexión.
+              </p>
+            </div>
+          </div>
+        )}
+        <div className="w-1/2 bg-gray-50 p-2 rounded-lg border border-gray-300 flex flex-col justify-center">
           <div className="flex justify-between font-black text-lg text-gray-900">
             <span>TOTAL:</span>
             <span className={fac.estado === 'Pagado' ? 'text-green-700' : 'text-red-700'}>

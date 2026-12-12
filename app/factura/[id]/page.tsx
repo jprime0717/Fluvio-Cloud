@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { totalFactura, cuentaEnDeuda } from '@/lib/facturas';
 import { Printer, ArrowLeft, Pencil, Save, X } from 'lucide-react';
-import FacturaImpresa from '@/components/FacturaImpresa';
+import FacturaImpresa, { ALTO_HOJA_PX, LineaCorte } from '@/components/FacturaImpresa';
+
+// Alto de la media hoja de arriba en Impresión Masiva: la hoja menos la línea
+// de corte del medio y su separación, repartida entre 2 facturas.
+const ALTO_MEDIA_HOJA_PX = (ALTO_HOJA_PX - 48) / 2;
 import Link from 'next/link';
 
 export default function FacturaPDF() {
@@ -19,6 +23,11 @@ export default function FacturaPDF() {
   const [deudaTotal, setDeudaTotal] = useState<number>(0);
   const [mesesMora, setMesesMora] = useState<number>(0);
   const [cargando, setCargando] = useState(true);
+
+  // Si la factura (con muchos recargos) no cabe en media hoja, la encogemos
+  // igual que en Impresión Masiva para que quede en la mitad de arriba.
+  const facturaRef = useRef<HTMLDivElement | null>(null);
+  const [escala, setEscala] = useState(1);
 
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -62,6 +71,13 @@ export default function FacturaPDF() {
     cargarDatos();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facturaId]);
+
+  useLayoutEffect(() => {
+    const el = facturaRef.current;
+    if (!el) return;
+    const alto = el.scrollHeight;
+    setEscala(alto > ALTO_MEDIA_HOJA_PX ? ALTO_MEDIA_HOJA_PX / alto : 1);
+  }, [cargando, datos, config, deudaTotal, mesesMora]);
 
   const imprimirPDF = () => {
     window.print();
@@ -293,9 +309,19 @@ export default function FacturaPDF() {
         </form>
       )}
 
-      {/* Papel de la Factura: mismo formato que Impresión Masiva */}
+      {/* Papel de la Factura: mismo formato y ubicación que la primera
+          factura de una hoja de Impresión Masiva (media hoja de arriba),
+          con la línea de corte debajo. Usamos "zoom" por la misma razón
+          que en Impresión Masiva. */}
       <div className="w-full max-w-2xl print:max-w-none">
-        <FacturaImpresa fac={datos} config={config} deudaTotal={deudaTotal} mesesMora={mesesMora} />
+        <div
+          style={escala < 1 && facturaRef.current ? { height: facturaRef.current.scrollHeight * escala } : undefined}
+        >
+          <div ref={facturaRef} style={escala < 1 ? { zoom: escala } : undefined}>
+            <FacturaImpresa fac={datos} config={config} deudaTotal={deudaTotal} mesesMora={mesesMora} />
+          </div>
+        </div>
+        <LineaCorte />
       </div>
     </div>
   );

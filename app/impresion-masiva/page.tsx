@@ -4,16 +4,16 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { totalFactura, cuentaEnDeuda } from '@/lib/facturas';
 import { compararDirecciones } from '@/lib/direccion';
-import { Printer, Search, Scissors } from 'lucide-react';
-import FacturaImpresa from '@/components/FacturaImpresa';
+import { Printer, Search } from 'lucide-react';
+import FacturaImpresa, { ALTO_HOJA_PX, LineaCorte } from '@/components/FacturaImpresa';
 
-// Alto útil de una hoja carta con el margen definido en @page (globals.css:
-// letter portrait, margen 10mm). 96px = 1in por convención CSS, tanto en
-// pantalla como al imprimir.
-const ALTO_HOJA_PX = ((279.4 - 20) / 25.4) * 96;
+const NOMBRES_MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
 export default function ImpresionMasiva() {
   const [mes, setMes] = useState(new Date().getMonth() + 1);
+  // Por defecto solo se imprimen las facturas del mes que siguen sin pagar,
+  // así se puede volver a imprimir cualquier mes que no se haya cerrado.
+  const [soloPendientes, setSoloPendientes] = useState(true);
   const [anio, setAnio] = useState(new Date().getFullYear());
   const [facturas, setFacturas] = useState<any[]>([]);
   const [config, setConfig] = useState<any>(null);
@@ -42,11 +42,13 @@ export default function ImpresionMasiva() {
 
     // Buscamos todas las facturas de ese mes/año con los datos del suscriptor
     // (solo las columnas que se muestran, para que la respuesta pese menos)
-    const { data } = await supabase
+    let consulta = supabase
       .from('facturas')
       .select(`id, numero_factura, mes, anio, monto, reconexion, interes_mora, multa, matricula, cobro_meses_anteriores, estado, suscriptor_id, suscriptor:suscriptor_id (nombre, apellido, nuid, direccion)`)
       .eq('mes', mes)
       .eq('anio', anio);
+    if (soloPendientes) consulta = consulta.eq('estado', 'Pendiente');
+    const { data } = await consulta;
 
     // Ordenamos por dirección (Mz A, Mz B, Mz C... y dentro de cada manzana
     // por número de casa) para que salgan en orden al repartirlas.
@@ -117,12 +119,20 @@ export default function ImpresionMasiva() {
         <form onSubmit={buscarFacturas} className="flex flex-wrap gap-4 items-end">
           <div>
             <label className="block text-sm font-bold text-gray-700 mb-1">Mes</label>
-            <input type="number" min="1" max="12" value={mes} onChange={(e) => setMes(Number(e.target.value))} className="w-24 border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white text-black" style={{ color: '#000000' }} />
+            <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="w-40 border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white text-black" style={{ color: '#000000' }}>
+              {NOMBRES_MES.map((nombre, i) => (
+                <option key={nombre} value={i + 1}>{nombre}</option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-sm font-bold text-gray-700 mb-1">Año</label>
             <input type="number" min="2020" value={anio} onChange={(e) => setAnio(Number(e.target.value))} className="w-32 border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white text-black" style={{ color: '#000000' }} />
           </div>
+          <label className="flex items-center gap-2 text-sm font-bold text-gray-700 py-2 cursor-pointer">
+            <input type="checkbox" checked={soloPendientes} onChange={(e) => setSoloPendientes(e.target.checked)} className="w-4 h-4" />
+            Solo pendientes (sin pagar)
+          </label>
           <button type="submit" disabled={buscando} className="bg-gray-800 text-white px-6 py-2 rounded flex items-center gap-2 hover:bg-black transition">
             <Search size={20} /> {buscando ? 'Buscando...' : 'Buscar Lote'}
           </button>
@@ -144,7 +154,7 @@ export default function ImpresionMasiva() {
       {/* Contenedor de Facturas */}
       <div className="max-w-2xl mx-auto space-y-8 print:space-y-0 print:max-w-none">
         {facturas.length === 0 && !buscando && (
-          <p className="text-center text-gray-500 print:hidden">Selecciona un mes y año para cargar las facturas.</p>
+          <p className="text-center text-gray-500 print:hidden">Selecciona un mes y año para cargar las facturas{soloPendientes ? ' pendientes' : ''}.</p>
         )}
 
         {/* Agrupamos de a 2: cada grupo es una hoja carta completa al imprimir.
@@ -182,15 +192,7 @@ export default function ImpresionMasiva() {
               return (
               <div key={fac.id}>
                 {/* Línea de corte entre las dos facturas de la misma hoja */}
-                {idxFactura === 1 && (
-                  <div className="relative flex items-center py-2 print:py-2">
-                    <div className="grow border-t-4 border-dashed border-gray-700"></div>
-                    <span className="shrink-0 mx-3 text-[11px] uppercase font-bold tracking-widest text-gray-700 flex items-center gap-1">
-                      <Scissors size={16} className="rotate-90 text-gray-700" /> Línea de corte
-                    </span>
-                    <div className="grow border-t-4 border-dashed border-gray-700"></div>
-                  </div>
-                )}
+                {idxFactura === 1 && <LineaCorte />}
 
                 <FacturaImpresa fac={fac} config={config} deudaTotal={deudaTotal} mesesMora={mesesMora} />
               </div>
